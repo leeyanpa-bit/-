@@ -1,0 +1,944 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Chinese Food Delivery AR</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;600;800&family=Noto+Sans+SC:wght@400;700;900&display=swap" rel="stylesheet">
+    
+    <!-- MediaPipe Hands & Camera Utils -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: 'Kanit', 'Noto Sans SC', sans-serif;
+            background-color: #1a0b05;
+            overflow: hidden;
+            user-select: none;
+            touch-action: none;
+            -webkit-user-select: none;
+        }
+        @keyframes float {
+            0%, 100% { transform: translateY(0px) rotate(0deg); }
+            50% { transform: translateY(-8px) rotate(1.5deg); }
+        }
+        .animated-float {
+            animation: float 3s ease-in-out infinite;
+        }
+        @keyframes swing {
+            0%, 100% { transform: rotate(-4deg); transform-origin: top center; }
+            50% { transform: rotate(4deg); transform-origin: top center; }
+        }
+        .lantern-swing {
+            animation: swing 2.5s ease-in-out infinite;
+        }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            10%, 30%, 50%, 70%, 90% { transform: translateX(-6px); }
+            20%, 40%, 60%, 80% { transform: translateX(6px); }
+        }
+        .wrong-shake {
+            animation: shake 0.4s ease-in-out;
+        }
+        .hand-cursor {
+            width: 24px;
+            height: 24px;
+            border-radius: 50%;
+            border: 3px solid #ffffff;
+            box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+            position: absolute;
+            pointer-events: none;
+            z-index: 9999;
+            transform: translate(-50%, -50%);
+            transition: background-color 0.1s, transform 0.1s;
+        }
+        .dragging-card {
+            z-index: 100 !important;
+            opacity: 0.9;
+            transform: scale(1.1) !important;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.5) !important;
+        }
+    </style>
+</head>
+<body class="relative min-h-screen flex flex-col items-center justify-center p-0 md:p-4 text-white">
+
+    <!-- AR Cursor -->
+    <div id="handCursor" class="hand-cursor bg-yellow-400 opacity-0 hidden">
+        <div class="absolute w-5 h-5 border border-yellow-300 rounded-full animate-ping -left-0.5 -top-0.5"></div>
+    </div>
+
+    <!-- BGM -->
+    <audio id="bgm" loop>
+        <source src="https://assets.mixkit.co/active_storage/sfx/123/123-200.wav" type="audio/wav">
+    </audio>
+
+    <div class="relative w-full h-full min-h-screen md:min-h-0 md:h-[760px] md:max-w-5xl bg-amber-950/20 md:rounded-3xl overflow-hidden shadow-2xl md:border-4 border-yellow-600 flex flex-col lg:flex-row">
+        
+        <!-- ================= CAMERA VIEWPORT ================= -->
+        <div class="relative w-full h-24 lg:h-full lg:w-1/4 bg-black flex lg:flex-col justify-between border-b-2 lg:border-b-0 lg:border-r-2 border-yellow-600 flex-shrink-0">
+            <div class="relative w-28 h-full lg:w-full lg:h-3/4 bg-slate-900 flex items-center justify-center overflow-hidden flex-shrink-0">
+                <video id="webcam" class="absolute w-full h-full object-cover transform scale-x-[-1]" autoplay playsinline muted></video>
+                <canvas id="arCanvas" class="absolute w-full h-full object-cover transform scale-x-[-1] pointer-events-none"></canvas>
+                
+                <div id="cameraLoading" class="absolute inset-0 bg-slate-900/90 flex flex-col items-center justify-center text-center p-1">
+                    <span class="text-[9px] text-orange-400 font-bold leading-tight animate-pulse">กำลังสแกนกล้อง AR...</span>
+                </div>
+            </div>
+
+            <div class="flex-1 lg:flex-none bg-amber-950 p-2 lg:p-4 text-[10px] md:text-xs flex flex-col justify-center text-center">
+                <div class="font-bold text-yellow-400 mb-0.5 flex justify-center items-center gap-1">
+                    <i class="fa-solid fa-bolt text-xs text-yellow-400"></i>
+                    <span>เล่นลื่นไหล 2 ระบบ</span>
+                </div>
+                <p class="text-amber-200 leading-normal">
+                    ใช้นิ้วมือคีบลากผ่านกล้อง AR หรือใช้นิ้วจิ้มหน้าจอ <strong class="text-white">ลากและเสิร์ฟ</strong> ได้โดยตรงแบบไร้ดีเลย์
+                </p>
+            </div>
+        </div>
+
+        <!-- ================= GAME BOARD ================= -->
+        <div id="gameBoard" class="relative flex-1 bg-cover bg-center flex flex-col justify-between p-3" style="background-image: linear-gradient(rgba(26, 11, 5, 0.88), rgba(43, 14, 4, 0.96)), url('https://images.unsplash.com/photo-1555396273-367ea4eb4db5?auto=format&fit=crop&w=800&q=80');">
+            
+            <!-- Top HUD Panel -->
+            <div class="flex items-center justify-between bg-black/40 backdrop-blur-sm p-2 rounded-xl border border-yellow-600/30">
+                <div class="flex items-center gap-2">
+                    <div class="bg-red-700 text-white font-black px-2.5 py-1 rounded-lg text-center shadow-md">
+                        <div class="text-[8px] tracking-widest uppercase opacity-75">ข้อที่</div>
+                        <div class="text-base" id="roundText">1 / 15</div>
+                    </div>
+                    <div>
+                        <select id="gameModeSelect" class="bg-amber-900 border border-yellow-600 text-yellow-300 rounded px-1 py-0.5 text-[10px] font-bold focus:outline-none" onchange="changeGameMode()">
+                            <option value="normal">รูปภาพ + คำแปลไทย</option>
+                            <option value="thai-only">เฉพาะคำแปลไทย</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="flex items-center gap-3">
+                    <div class="text-right">
+                        <span class="text-[9px] text-amber-300 uppercase block font-bold leading-none mb-0.5">คะแนน</span>
+                        <span class="text-xl font-black text-yellow-400" id="scoreText">0</span>
+                    </div>
+                    <div id="comboBadge" class="hidden transform scale-0 transition-transform duration-300 bg-gradient-to-r from-orange-500 to-yellow-500 text-black font-black px-2 py-0.5 rounded-lg flex items-center gap-1 shadow text-xs">
+                        <i class="fa-solid fa-fire text-red-600 animate-pulse"></i>
+                        <span id="comboText">X2</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ================= PLAYING COURT ================= -->
+            <div class="flex-1 my-2 relative flex flex-col justify-end items-center rounded-xl overflow-hidden border border-yellow-600/20 bg-gradient-to-b from-amber-950/30 to-amber-900/30 p-2 min-h-[220px]">
+                
+                <div class="absolute top-1 left-4 text-2xl lantern-swing flex flex-col items-center">
+                    <span>🏮</span>
+                </div>
+                <div class="absolute top-1 right-4 text-2xl lantern-swing flex flex-col items-center" style="animation-delay: -1.2s;">
+                    <span>🏮</span>
+                </div>
+
+                <!-- Score & Correct Toast (Overlay) -->
+                <div id="feedbackContainer" class="absolute inset-0 pointer-events-none z-30 flex flex-col items-center justify-center bg-black/30 backdrop-blur-xs hidden">
+                    <div id="feedbackText" class="text-3xl md:text-4xl font-black tracking-wider text-center"></div>
+                    <div id="scoreChange" class="text-lg font-bold mt-1 text-green-400"></div>
+                </div>
+
+                <!-- Delivery Target -->
+                <div id="deliveryTargetArea" class="w-full max-w-sm flex flex-col items-center relative z-10 mb-2">
+                    
+                    <!-- Bubble Order -->
+                    <div id="orderBubble" class="bg-white text-slate-800 p-2.5 rounded-2xl shadow-xl relative mb-4 w-full max-w-[260px] border-2 border-yellow-500 flex flex-col items-center transition-transform duration-200">
+                        <div class="absolute -bottom-2 left-1/2 transform -translate-x-1/2 w-4 h-4 bg-white border-b-2 border-r-2 border-yellow-500 rotate-45"></div>
+                        
+                        <div class="text-[9px] uppercase font-bold text-orange-600 tracking-wider mb-0.5">อยากกินอาหารเมนูนี้</div>
+                        
+                        <div class="flex flex-col items-center justify-center">
+                            <div id="orderImage" class="text-4xl md:text-5xl my-1 animated-float">🍜</div>
+                            <div id="orderThai" class="text-sm font-bold text-slate-900 bg-amber-100 px-3 py-0.5 rounded-full border border-amber-300">บะหมี่</div>
+                        </div>
+                    </div>
+
+                    <!-- Customer Character -->
+                    <div class="relative w-32 h-32 flex items-end justify-center">
+                        <div id="serveEndPoint" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full"></div>
+
+                        <div id="customerContainer" class="w-full h-full flex flex-col items-center justify-end">
+                            <div id="customerFace" class="w-20 h-20 rounded-full border-2 border-amber-800 bg-orange-200 relative flex flex-col items-center justify-center shadow-md transition-all">
+                                <div class="absolute -top-4 w-14 h-6 bg-red-600 rounded-t-full border border-yellow-500 flex items-center justify-center">
+                                    <div class="w-2.5 h-2.5 bg-yellow-400 rounded-full"></div>
+                                </div>
+                                <div class="flex gap-4 mt-2">
+                                    <div id="eyeLeft" class="w-2 h-2.5 bg-amber-950 rounded-full"></div>
+                                    <div id="eyeRight" class="w-2 h-2.5 bg-amber-950 rounded-full"></div>
+                                </div>
+                                <div id="mouth" class="w-6 h-3 border-b-2 border-amber-950 rounded-b-full mt-2"></div>
+                            </div>
+                            <div id="customerBody" class="w-24 h-10 bg-red-700 border-t border-yellow-500 rounded-t-2xl shadow -mt-1 flex items-center justify-center">
+                                <span class="text-[8px] font-semibold text-yellow-300">ลูกค้าโต๊ะ 1</span>
+                            </div>
+                        </div>
+                    </div>
+
+                </div>
+
+                <div class="w-full h-2 bg-gradient-to-r from-yellow-700 to-yellow-600 rounded-full shadow"></div>
+            </div>
+
+            <!-- ================= CARD DRAWER ================= -->
+            <div class="relative py-1">
+                <div class="text-center text-[10px] text-amber-400 font-bold mb-1.5 uppercase flex items-center justify-center gap-1">
+                    <span class="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-ping"></span>
+                    <span>แตะหรือลากการ์ดขึ้นไปเสิร์ฟลูกค้า</span>
+                </div>
+
+                <div id="cardsContainer" class="grid grid-cols-3 gap-2">
+                    <!-- Card 1 -->
+                    <div id="card-0" data-index="0" class="card-element touch-none select-none cursor-grab bg-gradient-to-b from-amber-800 to-amber-950 rounded-xl border-2 border-amber-600 p-2 flex flex-col items-center justify-center text-center shadow-md relative h-28 md:h-32 transition-transform duration-100">
+                        <div class="chinese-char text-3xl md:text-4xl font-black text-yellow-300 leading-tight">面条</div>
+                    </div>
+                    <!-- Card 2 -->
+                    <div id="card-1" data-index="1" class="card-element touch-none select-none cursor-grab bg-gradient-to-b from-amber-800 to-amber-950 rounded-xl border-2 border-amber-600 p-2 flex flex-col items-center justify-center text-center shadow-md relative h-28 md:h-32 transition-transform duration-100">
+                        <div class="chinese-char text-3xl md:text-4xl font-black text-yellow-300 leading-tight">牛奶</div>
+                    </div>
+                    <!-- Card 3 -->
+                    <div id="card-2" data-index="2" class="card-element touch-none select-none cursor-grab bg-gradient-to-b from-amber-800 to-amber-950 rounded-xl border-2 border-amber-600 p-2 flex flex-col items-center justify-center text-center shadow-md relative h-28 md:h-32 transition-transform duration-100">
+                        <div class="chinese-char text-3xl md:text-4xl font-black text-yellow-300 leading-tight">苹果</div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <!-- ================= SCREENS & OVERLAYS ================= -->
+
+    <!-- Start Menu Overlay -->
+    <div id="startScreen" class="fixed inset-0 bg-slate-950/95 z-50 flex flex-col items-center justify-center p-4">
+        <div class="max-w-md text-center bg-amber-950/45 p-6 rounded-2xl border-2 border-yellow-600 shadow-2xl backdrop-blur-md flex flex-col items-center w-full">
+            <span class="text-4xl mb-1">🧑‍🍳🍜📱</span>
+            <h1 class="text-2xl md:text-3xl font-black text-yellow-400 mb-1 tracking-wide">Chinese Food Delivery AR</h1>
+            <h2 class="text-xs md:text-sm text-amber-300 mb-4 font-semibold">เกมฝึกคำศัพท์ภาษาจีนแบบไร้สัมผัส & ทัชสกรีน</h2>
+
+            <div class="bg-black/40 p-4 rounded-xl border border-yellow-600/30 text-left mb-5 text-xs w-full">
+                <h3 class="font-bold text-yellow-400 mb-1.5 flex items-center gap-1">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> วิธีการเล่นแบบเร็วที่สุด:
+                </h3>
+                <ul class="space-y-1.5 text-amber-100 list-disc list-inside">
+                    <li><span class="text-orange-400 font-bold">Touch Mode (สัมผัสจอ):</span> ลากการ์ดตัวอักษรจีนขึ้นไปหาลูกค้า หรือ แตะกดเลือกการ์ดคำตอบได้ทันที</li>
+                    <li><span class="text-orange-400 font-bold">AR Mode (เล่นผ่านมือจริง):</span> สบตากับกล้อง ทำมือจีบนิ้วเพื่อหยิบลากอาหาร</li>
+                </ul>
+            </div>
+
+            <button onclick="startGame()" class="w-full px-6 py-3 bg-gradient-to-r from-orange-500 via-red-600 to-red-700 text-white font-extrabold text-base rounded-full shadow-lg transform active:scale-95 transition-all flex items-center justify-center gap-2 border border-yellow-400">
+                <i class="fa-solid fa-play"></i>
+                <span>เริ่มเสิร์ฟความอร่อย!</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Game Over Summary Overlay -->
+    <div id="gameOverScreen" class="fixed inset-0 bg-slate-950/95 z-50 flex flex-col items-center justify-center p-4 hidden">
+        <div class="max-w-md text-center bg-amber-950/50 p-6 rounded-2xl border-2 border-yellow-600 shadow-2xl backdrop-blur-md flex flex-col items-center w-full">
+            <span class="text-5xl mb-2" id="summaryEmoji">🏆</span>
+            <h2 class="text-2xl font-black text-yellow-400 mb-0.5">ส่งความอร่อยสำเร็จ!</h2>
+            <p class="text-xs text-amber-300 mb-4">สรุปผลงานร้านอาหารจีนของคุณ</p>
+
+            <div id="starContainer" class="flex gap-2 text-3xl text-yellow-500 mb-4 animate-bounce">
+                <i class="fa-solid fa-star"></i>
+                <i class="fa-solid fa-star"></i>
+                <i class="fa-solid fa-star"></i>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2 w-full text-left mb-5 text-xs">
+                <div class="bg-black/40 p-2.5 rounded-lg border border-yellow-600/20">
+                    <div class="text-[9px] text-amber-500 font-bold uppercase">คะแนนทั้งหมด</div>
+                    <div id="finalScore" class="text-lg font-black text-yellow-400">0</div>
+                </div>
+                <div class="bg-black/40 p-2.5 rounded-lg border border-yellow-600/20">
+                    <div class="text-[9px] text-amber-500 font-bold uppercase">ความแม่นยำ</div>
+                    <div id="finalAccuracy" class="text-lg font-black text-green-400">0%</div>
+                </div>
+                <div class="bg-black/40 p-2.5 rounded-lg border border-yellow-600/20">
+                    <div class="text-[9px] text-amber-500 font-bold uppercase">เสิร์ฟถูกต้อง</div>
+                    <div id="finalCorrect" class="text-lg font-black text-blue-400">0 / 15</div>
+                </div>
+                <div class="bg-black/40 p-2.5 rounded-lg border border-yellow-600/20">
+                    <div class="text-[9px] text-amber-500 font-bold uppercase">เวลาที่ใช้</div>
+                    <div id="finalTime" class="text-lg font-black text-purple-400">0 วินาที</div>
+                </div>
+            </div>
+
+            <div class="flex flex-col gap-2 w-full">
+                <button onclick="resetGame()" class="w-full py-2.5 bg-gradient-to-r from-orange-500 to-red-600 text-white font-bold rounded-full shadow active:scale-95 transition-all text-sm flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-arrows-rotate"></i>
+                    <span>เล่นใหม่อีกครั้ง</span>
+                </button>
+                <button onclick="goHome()" class="w-full py-2.5 bg-amber-900 text-amber-200 border border-yellow-600/50 rounded-full font-semibold text-sm active:scale-95 transition-all flex items-center justify-center gap-1.5">
+                    <i class="fa-solid fa-house"></i>
+                    <span>กลับหน้าหลัก</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ================= JAVASCRIPT ================= -->
+    <script>
+        const vocabList = [
+            { id: 1, zh: "面条", th: "บะหมี่", emoji: "🍜" },
+            { id: 2, zh: "包子", th: "ซาลาเปา", emoji: "🥟" },
+            { id: 3, zh: "面包", th: "ขนมปัง", emoji: "🍞" },
+            { id: 4, zh: "鸡蛋", th: "ไข่", emoji: "🥚" },
+            { id: 5, zh: "苹果", th: "แอปเปิล", emoji: "🍎" },
+            { id: 6, zh: "鱼", th: "ปลา", emoji: "🐟" },
+            { id: 7, zh: "肉", th: "เนื้อสัตว์", emoji: "🥩" },
+            { id: 8, zh: "西红柿", th: "มะเขือเทศ", emoji: "🍅" },
+            { id: 9, zh: "水果", th: "ผลไม้", emoji: "🍇" },
+            { id: 10, zh: "米饭", th: "ข้าวสวย", emoji: "🍚" },
+            { id: 11, zh: "牛奶", th: "นม", emoji: "🥛" },
+            { id: 12, zh: "水", th: "น้ำเปล่า", emoji: "💧" },
+            { id: 13, zh: "汤", th: "น้ำซุป", emoji: "🍲" },
+            { id: 14, zh: "茶", th: "น้ำชา", emoji: "🍵" }
+        ];
+
+        const staticQuestions = [
+            { correct: "面条", distractors: ["牛奶", "苹果"] },
+            { correct: "包子", distractors: ["水", "茶"] },
+            { correct: "面包", distractors: ["鸡蛋", "汤"] },
+            { correct: "鸡蛋", distractors: ["苹果", "鱼"] },
+            { correct: "苹果", distractors: ["米饭", "面条"] },
+            { correct: "鱼", distractors: ["包子", "水果"] },
+            { correct: "肉", distractors: ["牛奶", "茶"] },
+            { correct: "西红柿", distractors: ["鸡蛋", "汤"] },
+            { correct: "水果", distractors: ["鱼", "水"] },
+            { correct: "米饭", distractors: ["包子", "茶"] },
+            { correct: "牛奶", distractors: ["苹果", "水果"] },
+            { correct: "水", distractors: ["茶", "面包"] },
+            { correct: "汤", distractors: ["牛奶", "西红柿"] },
+            { correct: "茶", distractors: ["鱼", "苹果"] }
+        ];
+
+        let currentRound = 1;
+        const totalRounds = 15;
+        let score = 0;
+        let combo = 0;
+        let correctAnswersCount = 0;
+        let wrongAnswersCount = 0;
+        let startTime = null;
+        let gameActive = false;
+        let currentCorrectWord = null;
+        let selectedGameMode = "normal";
+
+        let videoElement = document.getElementById('webcam');
+        let canvasElement = document.getElementById('arCanvas');
+        let canvasCtx = canvasElement.getContext('2d');
+        let isCameraActive = false;
+
+        let isPinching = false;
+        let grabbedCardIdx = null;
+        let cardBounds = [];
+
+        const synth = window.speechSynthesis;
+
+        function playLocalBeep(freq, type, duration) {
+            try {
+                const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = audioCtx.createOscillator();
+                const gainNode = audioCtx.createGain();
+
+                oscillator.type = type || 'sine';
+                oscillator.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gainNode.gain.setValueAtTime(0.08, audioCtx.currentTime);
+
+                oscillator.connect(gainNode);
+                gainNode.connect(audioCtx.destination);
+
+                oscillator.start();
+                gainNode.gain.exponentialRampToValueAtTime(0.00001, audioCtx.currentTime + duration);
+                oscillator.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        function speakChinese(text) {
+            if (!synth) return;
+            synth.cancel();
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'zh-CN';
+            utterance.rate = 0.85;
+            const voices = synth.getVoices();
+            const preferredVoice = voices.find(v => v.lang.startsWith('zh') || v.lang.includes('Chinese'));
+            if (preferredVoice) utterance.voice = preferredVoice;
+            synth.speak(utterance);
+        }
+
+        // --- FAST TOUCH CONTROLS ---
+        let activeTouchElement = null;
+        let touchStartPos = { x: 0, y: 0 };
+        let elementStartPos = { x: 0, y: 0 };
+
+        function initMobileTouchControls() {
+            const cards = document.querySelectorAll('.card-element');
+            cards.forEach(card => {
+                card.addEventListener('touchstart', handleTouchStart, { passive: false });
+                card.addEventListener('touchmove', handleTouchMove, { passive: false });
+                card.addEventListener('touchend', handleTouchEnd, { passive: false });
+                card.addEventListener('mousedown', handleMouseDown);
+            });
+
+            window.addEventListener('mousemove', handleMouseMove);
+            window.addEventListener('mouseup', handleMouseUp);
+        }
+
+        function handleTouchStart(e) {
+            if (!gameActive) return;
+            e.preventDefault();
+
+            const touch = e.touches[0];
+            activeTouchElement = e.currentTarget;
+            activeTouchElement.classList.add('dragging-card');
+
+            touchStartPos = { x: touch.clientX, y: touch.clientY };
+            
+            const style = window.getComputedStyle(activeTouchElement);
+            const matrix = new DOMMatrixReadOnly(style.transform);
+            elementStartPos = { x: matrix.m41, y: matrix.m42 };
+        }
+
+        function handleTouchMove(e) {
+            if (!activeTouchElement || !gameActive) return;
+            e.preventDefault();
+
+            const touch = e.touches[0];
+            const deltaX = touch.clientX - touchStartPos.x;
+            const deltaY = touch.clientY - touchStartPos.y;
+
+            activeTouchElement.style.transform = `translate3d(${elementStartPos.x + deltaX}px, ${elementStartPos.y + deltaY}px, 0) scale(1.1)`;
+        }
+
+        function handleTouchEnd(e) {
+            if (!activeTouchElement) return;
+            e.preventDefault();
+
+            activeTouchElement.classList.remove('dragging-card');
+            
+            const cardEl = activeTouchElement;
+            const targetArea = document.getElementById('deliveryTargetArea').getBoundingClientRect();
+            
+            const touch = e.changedTouches[0];
+            const currentX = touch.clientX;
+            const currentY = touch.clientY;
+
+            const padding = 35;
+            if (currentX >= targetArea.left - padding && currentX <= targetArea.right + padding &&
+                currentY >= targetArea.top - padding && currentY <= targetArea.bottom + padding) {
+                
+                const chosenText = cardEl.querySelector('.chinese-char').innerText.trim();
+                evaluateAnswer(chosenText, cardEl);
+            } else {
+                const deltaX = Math.abs(currentX - touchStartPos.x);
+                const deltaY = Math.abs(currentY - touchStartPos.y);
+                
+                if (deltaX < 10 && deltaY < 10) {
+                    const chosenText = cardEl.querySelector('.chinese-char').innerText.trim();
+                    evaluateAnswer(chosenText, cardEl);
+                }
+            }
+
+            cardEl.style.transform = '';
+            activeTouchElement = null;
+        }
+
+        let isMouseDown = false;
+        let dragElement = null;
+
+        function handleMouseDown(e) {
+            if (!gameActive) return;
+            isMouseDown = true;
+            dragElement = e.currentTarget;
+            dragElement.classList.add('dragging-card');
+            touchStartPos = { x: e.clientX, y: e.clientY };
+            
+            const style = window.getComputedStyle(dragElement);
+            const matrix = new DOMMatrixReadOnly(style.transform);
+            elementStartPos = { x: matrix.m41, y: matrix.m42 };
+        }
+
+        function handleMouseMove(e) {
+            if (!isMouseDown || !dragElement) return;
+            const deltaX = e.clientX - touchStartPos.x;
+            const deltaY = e.clientY - touchStartPos.y;
+            dragElement.style.transform = `translate3d(${elementStartPos.x + deltaX}px, ${elementStartPos.y + deltaY}px, 0) scale(1.1)`;
+        }
+
+        function handleMouseUp(e) {
+            if (!isMouseDown || !dragElement) return;
+            isMouseDown = false;
+            dragElement.classList.remove('dragging-card');
+
+            const targetArea = document.getElementById('deliveryTargetArea').getBoundingClientRect();
+            const padding = 35;
+
+            if (e.clientX >= targetArea.left - padding && e.clientX <= targetArea.right + padding &&
+                e.clientY >= targetArea.top - padding && e.clientY <= targetArea.bottom + padding) {
+                
+                const chosenText = dragElement.querySelector('.chinese-char').innerText.trim();
+                evaluateAnswer(chosenText, dragElement);
+            } else {
+                const deltaX = Math.abs(e.clientX - touchStartPos.x);
+                const deltaY = Math.abs(e.clientY - touchStartPos.y);
+                if (deltaX < 6 && deltaY < 6) {
+                    const chosenText = dragElement.querySelector('.chinese-char').innerText.trim();
+                    evaluateAnswer(chosenText, dragElement);
+                }
+            }
+
+            dragElement.style.transform = '';
+            dragElement = null;
+        }
+
+        // --- HIGH SPEED MEDIAPIPE CONTROLS ---
+        function setupHandTracking() {
+            const hands = new Hands({
+                locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+            });
+
+            hands.setOptions({
+                maxNumHands: 1,
+                modelComplexity: 0,
+                minDetectionConfidence: 0.5,
+                minTrackingConfidence: 0.5
+            });
+
+            hands.onResults(onHandResults);
+
+            const camera = new Camera(videoElement, {
+                onFrame: async () => {
+                    if (isCameraActive) {
+                        await hands.send({ image: videoElement });
+                    }
+                },
+                width: 320,
+                height: 240
+            });
+
+            camera.start()
+                .then(() => {
+                    isCameraActive = true;
+                    document.getElementById('cameraLoading').classList.add('hidden');
+                    document.getElementById('handCursor').classList.remove('hidden');
+                })
+                .catch(err => {
+                    console.log("No Camera detected, falling back to Touch interface controls.");
+                    document.getElementById('cameraLoading').innerHTML = "<span class='text-[9px] text-amber-500'>Touch Mode Active</span>";
+                });
+        }
+
+        function onHandResults(results) {
+            if (canvasElement.width !== videoElement.videoWidth) {
+                canvasElement.width = videoElement.videoWidth;
+                canvasElement.height = videoElement.videoHeight;
+            }
+
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            const handCursor = document.getElementById('handCursor');
+            
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                const landmarks = results.multiHandLandmarks[0];
+                handCursor.classList.remove('opacity-0');
+
+                drawSimpleSkeleton(landmarks);
+
+                const indexTip = landmarks[8];
+                const thumbTip = landmarks[4];
+
+                const cursorX = (1 - indexTip.x) * window.innerWidth;
+                const cursorY = indexTip.y * window.innerHeight;
+
+                handCursor.style.left = `${cursorX}px`;
+                handCursor.style.top = `${cursorY}px`;
+
+                const dx = indexTip.x - thumbTip.x;
+                const dy = indexTip.y - thumbTip.y;
+                const dz = indexTip.z - thumbTip.z;
+                const distance = Math.sqrt(dx*dx + dy*dy + dz*dz);
+
+                const isCurrentlyPinching = distance < 0.05;
+
+                if (isCurrentlyPinching) {
+                    handCursor.classList.add('bg-red-500');
+                    if (!isPinching) {
+                        isPinching = true;
+                        handleARGrabStart(cursorX, cursorY);
+                    } else {
+                        handleARGrabMove(cursorX, cursorY);
+                    }
+                } else {
+                    handCursor.classList.remove('bg-red-500');
+                    if (isPinching) {
+                        isPinching = false;
+                        handleARGrabEnd(cursorX, cursorY);
+                    }
+                }
+            } else {
+                handCursor.classList.add('opacity-0');
+                if (isPinching) {
+                    isPinching = false;
+                    handleARGrabEnd(0, 0);
+                }
+            }
+            canvasCtx.restore();
+        }
+
+        function drawSimpleSkeleton(landmarks) {
+            canvasCtx.strokeStyle = "#fb923c";
+            canvasCtx.lineWidth = 3;
+            const paths = [[4, 3, 2, 1, 0], [8, 7, 6, 5, 0], [12, 11, 10, 9, 0], [16, 15, 14, 13, 0], [20, 19, 18, 17, 0]];
+            paths.forEach(path => {
+                canvasCtx.beginPath();
+                for (let i = 0; i < path.length; i++) {
+                    const pt = landmarks[path[i]];
+                    if (i === 0) canvasCtx.moveTo(pt.x * canvasElement.width, pt.y * canvasElement.height);
+                    else canvasCtx.lineTo(pt.x * canvasElement.width, pt.y * canvasElement.height);
+                }
+                canvasCtx.stroke();
+            });
+        }
+
+        function updateCardBounds() {
+            cardBounds = [];
+            for (let i = 0; i < 3; i++) {
+                const el = document.getElementById(`card-${i}`);
+                if (el) {
+                    const r = el.getBoundingClientRect();
+                    cardBounds.push({ index: i, left: r.left, right: r.right, top: r.top, bottom: r.bottom, element: el });
+                }
+            }
+        }
+
+        function handleARGrabStart(x, y) {
+            updateCardBounds();
+            grabbedCardIdx = null;
+
+            for (let card of cardBounds) {
+                if (x >= card.left && x <= card.right && y >= card.top && y <= card.bottom) {
+                    grabbedCardIdx = card.index;
+                    card.element.classList.add('dragging-card');
+                    playLocalBeep(350, 'sine', 0.05);
+                    break;
+                }
+            }
+        }
+
+        function handleARGrabMove(x, y) {
+            if (grabbedCardIdx === null) return;
+            const cardEl = document.getElementById(`card-${grabbedCardIdx}`);
+            const bound = cardBounds.find(c => c.index === grabbedCardIdx);
+            if (cardEl && bound) {
+                const midX = (bound.left + bound.right) / 2;
+                const midY = (bound.top + bound.bottom) / 2;
+                cardEl.style.transform = `translate3d(${x - midX}px, ${y - midY}px, 0) scale(1.1)`;
+            }
+        }
+
+        function handleARGrabEnd(x, y) {
+            if (grabbedCardIdx === null) return;
+            const cardEl = document.getElementById(`card-${grabbedCardIdx}`);
+            if (cardEl) {
+                cardEl.classList.remove('dragging-card');
+                cardEl.style.transform = '';
+
+                const targetArea = document.getElementById('deliveryTargetArea').getBoundingClientRect();
+                const padding = 40;
+
+                if (x >= targetArea.left - padding && x <= targetArea.right + padding &&
+                    y >= targetArea.top - padding && y <= targetArea.bottom + padding) {
+                    const chosenText = cardEl.querySelector('.chinese-char').innerText.trim();
+                    evaluateAnswer(chosenText, cardEl);
+                }
+            }
+            grabbedCardIdx = null;
+        }
+
+        // --- GAME PLAY LOGIC ---
+        function startGame() {
+            document.getElementById('startScreen').classList.add('hidden');
+            score = 0;
+            combo = 0;
+            currentRound = 1;
+            correctAnswersCount = 0;
+            wrongAnswersCount = 0;
+            gameActive = true;
+            startTime = new Date();
+
+            updateScoreHUD();
+            generateQuestion();
+
+            try {
+                const bgm = document.getElementById('bgm');
+                bgm.volume = 0.15;
+                bgm.play();
+            } catch(e) {}
+        }
+
+        function changeGameMode() {
+            selectedGameMode = document.getElementById('gameModeSelect').value;
+            generateQuestion();
+        }
+
+        function generateQuestion() {
+            if (!gameActive) return;
+
+            let qIndex = currentRound - 1;
+            let currentQuestionData;
+
+            if (currentRound === 15) {
+                const randomIndex = Math.floor(Math.random() * staticQuestions.length);
+                currentQuestionData = staticQuestions[randomIndex];
+            } else {
+                currentQuestionData = staticQuestions[qIndex];
+            }
+
+            const vocabObj = vocabList.find(v => v.zh === currentQuestionData.correct);
+            currentCorrectWord = vocabObj;
+
+            document.getElementById('roundText').innerText = `${currentRound} / 15`;
+
+            const orderImgEl = document.getElementById('orderImage');
+            const orderThaiEl = document.getElementById('orderThai');
+
+            document.getElementById('orderBubble').className = "bg-white text-slate-800 p-2.5 rounded-2xl shadow-xl relative mb-4 w-full max-w-[260px] border-2 border-yellow-500 flex flex-col items-center transition-transform duration-200 scale-100";
+
+            if (selectedGameMode === "thai-only") {
+                orderImgEl.innerText = "❓";
+                orderThaiEl.innerText = vocabObj.th;
+            } else {
+                orderImgEl.innerText = vocabObj.emoji;
+                orderThaiEl.innerText = vocabObj.th;
+            }
+
+            const choices = [currentQuestionData.correct, ...currentQuestionData.distractors];
+            for (let i = choices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [choices[i], choices[j]] = [choices[j], choices[i]];
+            }
+
+            choices.forEach((wordText, idx) => {
+                const cardEl = document.getElementById(`card-${idx}`);
+                const wordObj = vocabList.find(v => v.zh === wordText);
+                if (cardEl && wordObj) {
+                    cardEl.querySelector('.chinese-char').innerText = wordObj.zh;
+                }
+            });
+
+            setCustomerMood('normal');
+        }
+
+        function setCustomerMood(mood) {
+            const mouth = document.getElementById('mouth');
+            const eyeLeft = document.getElementById('eyeLeft');
+            const eyeRight = document.getElementById('eyeRight');
+            const customerFace = document.getElementById('customerFace');
+
+            customerFace.className = "w-20 h-20 rounded-full border-2 border-amber-800 bg-orange-200 relative flex flex-col items-center justify-center shadow-md transition-all";
+
+            if (mood === 'correct') {
+                mouth.className = "w-8 h-4 bg-amber-950 rounded-b-full mt-1";
+                eyeLeft.className = "w-3 h-1 bg-amber-950 rounded-full rotate-12";
+                eyeRight.className = "w-3 h-1 bg-amber-950 rounded-full -rotate-12";
+                customerFace.classList.add('scale-110');
+            } else if (mood === 'wrong') {
+                mouth.className = "w-6 h-2 border-t-2 border-amber-950 rounded-t-full mt-3";
+                eyeLeft.className = "w-3 h-1.5 bg-amber-950 rounded-full rotate-45";
+                eyeRight.className = "w-3 h-1.5 bg-amber-950 rounded-full -rotate-45";
+                customerFace.classList.add('wrong-shake');
+            } else {
+                mouth.className = "w-6 h-3 border-b-2 border-amber-950 rounded-b-full mt-2";
+                eyeLeft.className = "w-2 h-2.5 bg-amber-950 rounded-full";
+                eyeRight.className = "w-2 h-2.5 bg-amber-950 rounded-full";
+            }
+        }
+
+        function evaluateAnswer(chosenWord, cardElement) {
+            if (!gameActive) return;
+            gameActive = false;
+
+            const isCorrect = (chosenWord === currentCorrectWord.zh);
+            const feedbackContainer = document.getElementById('feedbackContainer');
+            const feedbackText = document.getElementById('feedbackText');
+            const scoreChange = document.getElementById('scoreChange');
+
+            feedbackContainer.classList.remove('hidden');
+
+            if (isCorrect) {
+                correctAnswersCount++;
+                combo++;
+                
+                let multiplier = 1;
+                if (combo >= 5) multiplier = 5;
+                else if (combo >= 3) multiplier = 3;
+                else if (combo >= 2) multiplier = 2;
+
+                const pointsAdded = 10 * multiplier;
+                score += pointsAdded;
+
+                playLocalBeep(520, 'triangle', 0.15);
+                setTimeout(() => playLocalBeep(660, 'triangle', 0.2), 100);
+                speakChinese(currentCorrectWord.zh);
+
+                cardElement.classList.add('bg-green-900', 'border-green-400');
+                
+                feedbackText.innerText = "✔️ 正確! (ถูกต้อง)";
+                feedbackText.className = "text-3xl font-black text-green-400 drop-shadow-md";
+                scoreChange.innerText = `+${pointsAdded} คะแนน ${multiplier > 1 ? `(Combo x${multiplier}!)` : ''}`;
+                
+                setCustomerMood('correct');
+                updateComboUI();
+                animateFoodServing();
+            } else {
+                wrongAnswersCount++;
+                combo = 0;
+                score = Math.max(0, score - 5);
+
+                playLocalBeep(220, 'sawtooth', 0.25);
+                setTimeout(() => speakChinese("不对"), 100);
+
+                cardElement.classList.add('bg-red-950', 'border-red-500', 'wrong-shake');
+                
+                feedbackText.innerText = "❌ 不對! (ไม่ถูกต้อง)";
+                feedbackText.className = "text-3xl font-black text-red-500 drop-shadow-md";
+                scoreChange.innerText = "-5 คะแนน";
+
+                setCustomerMood('wrong');
+                updateComboUI();
+            }
+
+            updateScoreHUD();
+
+            setTimeout(() => {
+                cardElement.classList.remove('bg-green-900', 'border-green-400', 'bg-red-950', 'border-red-500', 'wrong-shake');
+                feedbackContainer.classList.add('hidden');
+
+                if (currentRound < totalRounds) {
+                    currentRound++;
+                    gameActive = true;
+                    generateQuestion();
+                } else {
+                    finishGame();
+                }
+            }, 1200);
+        }
+
+        function animateFoodServing() {
+            const gameBoard = document.getElementById('gameBoard');
+            const targetEl = document.getElementById('serveEndPoint');
+            const targetRect = targetEl.getBoundingClientRect();
+            const boardRect = gameBoard.getBoundingClientRect();
+
+            const projectile = document.createElement('div');
+            projectile.className = "absolute text-4xl z-50 transition-all duration-500 ease-out transform";
+            projectile.style.left = `${boardRect.width / 2}px`;
+            projectile.style.top = `${boardRect.height - 120}px`;
+            projectile.innerText = currentCorrectWord.emoji;
+
+            gameBoard.appendChild(projectile);
+
+            const destX = targetRect.left - boardRect.left;
+            const destY = targetRect.top - boardRect.top;
+
+            setTimeout(() => {
+                projectile.style.left = `${destX}px`;
+                projectile.style.top = `${destY}px`;
+                projectile.style.transform = `scale(1.3) rotate(360deg)`;
+            }, 30);
+
+            setTimeout(() => {
+                projectile.remove();
+            }, 550);
+        }
+
+        function updateScoreHUD() {
+            document.getElementById('scoreText').innerText = score;
+        }
+
+        function updateComboUI() {
+            const badge = document.getElementById('comboBadge');
+            const comboText = document.getElementById('comboText');
+
+            if (combo >= 2) {
+                let multiplier = 2;
+                if (combo >= 5) multiplier = 5;
+                else if (combo >= 3) multiplier = 3;
+
+                comboText.innerText = `X${multiplier}`;
+                badge.classList.remove('hidden');
+                setTimeout(() => {
+                    badge.className = "transform scale-100 transition-transform duration-300 bg-gradient-to-r from-orange-500 to-yellow-500 text-black font-black px-2 py-0.5 rounded-lg flex items-center gap-1 shadow text-xs";
+                }, 50);
+            } else {
+                badge.className = "transform scale-0 transition-transform duration-300 bg-gradient-to-r from-orange-500 to-yellow-500 text-black font-black px-2 py-0.5 rounded-lg flex items-center gap-1 shadow text-xs";
+                setTimeout(() => badge.classList.add('hidden'), 300);
+            }
+        }
+
+        function finishGame() {
+            gameActive = false;
+            const endTime = new Date();
+            const totalDuration = Math.floor((endTime - startTime) / 1000);
+            const accuracy = Math.round((correctAnswersCount / totalRounds) * 100);
+
+            document.getElementById('finalScore').innerText = `${score} คะแนน`;
+            document.getElementById('finalAccuracy').innerText = `${accuracy}%`;
+            document.getElementById('finalCorrect').innerText = `${correctAnswersCount} / 15`;
+            document.getElementById('finalTime').innerText = `${totalDuration} วินาที`;
+
+            const starContainer = document.getElementById('starContainer');
+            let starsHTML = '';
+            let emoji = '🎉';
+            
+            if (accuracy >= 90) {
+                starsHTML = '<i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i>';
+                emoji = '🏆👑';
+            } else if (accuracy >= 60) {
+                starsHTML = '<i class="fa-solid fa-star"></i><i class="fa-solid fa-star"></i><i class="fa-regular fa-star opacity-40"></i>';
+                emoji = '⭐⭐';
+            } else {
+                starsHTML = '<i class="fa-solid fa-star"></i><i class="fa-regular fa-star opacity-40"></i><i class="fa-regular fa-star opacity-40"></i>';
+                emoji = '🍛';
+            }
+            starContainer.innerHTML = starsHTML;
+            document.getElementById('summaryEmoji').innerText = emoji;
+
+            document.getElementById('gameOverScreen').classList.remove('hidden');
+        }
+
+        function resetGame() {
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            startGame();
+        }
+
+        function goHome() {
+            document.getElementById('gameOverScreen').classList.add('hidden');
+            document.getElementById('startScreen').classList.remove('hidden');
+            try {
+                const bgm = document.getElementById('bgm');
+                bgm.pause();
+                bgm.currentTime = 0;
+            } catch(e) {}
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            setupHandTracking();
+            initMobileTouchControls();
+        });
+    </script>
+</body>
+</html>
